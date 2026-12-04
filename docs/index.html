@@ -2760,11 +2760,6 @@ video {
 <label class="flex items-center gap-2 text-xs font-bold"><span class="w-16">Music</span><input class="flex-1 min-w-0" type="range" min="0" max="100" id="musicLevel" oninput="adjustVolume(this)"><output class="w-9 text-right"></output></label>
 <label class="flex items-center gap-2 text-xs font-bold"><span class="w-16">Voices</span><input class="flex-1 min-w-0" type="range" min="0" max="100" id="voiceLevel" oninput="adjustVolume(this)"><output class="w-9 text-right"></output></label>
 </fieldset>
-        <div class="space-y-1"><label for="preview-stage" class="text-xs font-bold">Battlefield soundtrack</label>
-          <div class="flex gap-2"><select id="preview-stage" class="min-w-0 flex-1 rounded border p-1"></select>
-          <button class="btn-chunky bg-white px-3 py-1 font-bold text-xs" onclick="previewVenue()">Play preview</button></div>
-          <small id="preview-status" role="status"></small></div>
-
 
         <!-- Save & Restore Box -->
         <div class="bg-[#F0F9FF] border-2 border-[#38BDF8] rounded-2xl p-3">
@@ -4596,10 +4591,6 @@ else{let r=5+u*12,g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,'
     function openSettingsModal() {
 
       const vb = document.getElementById('settings-version-badge'); if (vb) vb.textContent = 'v' + APP_VERSION;
-      const picker = document.getElementById('preview-stage');
-      if (!picker.options.length) STAGES.forEach(s => picker.add(new Option(s.name, s.id)));
-      picker.value = Battle.running ? Battle.stageId : State.selectedStageId;
-      document.getElementById('preview-status').textContent = '';
       SoundFX.play('tap');
       const input = document.getElementById('quick-restore-input');
       const status = document.getElementById('quick-restore-status');
