@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; manifest-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://foodfight-telemetry.kendallsg.workers.dev/events; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; manifest-src data:; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -2438,7 +2438,7 @@ video {
 }
 </style>
 <!-- END GENERATED RUNTIME CSS -->
-</head>
+<meta id="telemetry-relay" content="https://foodfight-telemetry.kendallsg.workers.dev/events"></head>
 <body class="min-h-screen flex flex-col">
 
 <header id="game-hud"><button id="hud-chef" onclick="chooseChef()" aria-label="Select or change head chef" title="Change Head Chef"></button><div class="wallet"><span title="Golden spatulas">🥄 <b id="spatula-count">300</b></span><span title="Recipe books">📕 <b id="book-count">15</b></span><button onclick="openSettingsModal()" aria-label="Settings">⚙</button></div></header>
@@ -2778,7 +2778,7 @@ video {
             </button>
           </div>
           <div class="mt-2 flex items-center justify-between gap-2">
-            <span id="settings-version-badge" class="inline-block bg-[#FFFDF9] border border-[#3D2314]/35 rounded-full px-2.5 py-0.5 text-[10px] font-mono font-extrabold text-[#6E4726]">v1.00.017</span>
+            <label hidden><input type="checkbox" id="mock-telemetry-consent"> Share optional gameplay statistics with PostHog. Sends squad choices, battle results, browser family, loading ranges and error codes through our relay. A random visit ID lasts for this page. Turn off anytime.</label><span id="settings-version-badge" class="inline-block bg-[#FFFDF9] border border-[#3D2314]/35 rounded-full px-2.5 py-0.5 text-[10px] font-mono font-extrabold text-[#6E4726]">v1.00.018</span>
             <button onclick="resetSaveData()" class="text-[10px] font-black text-[#DC2626] hover:underline">
               ⚠️ Hard Reset Game
             </button>
@@ -4317,7 +4317,7 @@ else{let r=5+u*12,g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,'
       document.addEventListener('visibilitychange', refresh);
       return id => { stage = venues[id - 1] || venues[0]; elapsed = 0; refresh(); };
     })();
-    const APP_VERSION = '1.00.017';
+    const APP_VERSION = '1.00.018';
     const SAVE_STORAGE_KEY = 'foodfight_save_v1';
 
     function getTodayKey() {
@@ -4901,7 +4901,7 @@ else{let r=5+u*12,g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,'
     function selectChef(chefId) {
       SoundFX.play('tap');
       SoundFX.speakChef(chefId, 'select');
-      State.selectedChefId = chefId;
+      State.selectedChefId = chefId; try { telemetry.select(chefId, 'chef'); } catch {}
       saveGameState();
       renderSquadBuilder();
     }
@@ -5062,7 +5062,7 @@ else{let r=5+u*12,g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,'
     let formationSnapshot='';
     function commitSlot(i,id) {
       if (JSON.stringify(State.squad)!==formationSnapshot || (id&&!State.collection[id]?.unlocked)) {selectSquadSlot(i);return;}
-      State.squad=proposedSquad(i,id);
+      State.squad=proposedSquad(i,id); try { telemetry.select(id, 'hero'); } catch {}
       saveGameState();closeHeroModal();
       if(!document.getElementById('view-packs').classList.contains('hidden')) {closePackModal();switchTab('squad');}
       else renderSquadBuilder();
@@ -6115,7 +6115,7 @@ else{let r=5+u*12,g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,'
       SoundFX.play('clang');
       SoundFX.speakChef(Battle.playerChefId, 'select');
 
-      Battle.running = true;
+      Battle.running = true; try { telemetry.start(); } catch {}
       toggleReposition(false);
       document.getElementById('stage-select').disabled = true;
       Battle.selectedSwapUid = null;
@@ -6798,7 +6798,7 @@ else{let r=5+u*12,g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,'
       const spatulaGain = playerWon ? stage.reward : Math.round(stage.reward * 0.25);
       const bookGain = playerWon ? 4 + stage.id : 1;
 
-      State.spatulas += spatulaGain;
+      State.spatulas += spatulaGain; try { telemetry.finish(playerWon); } catch {}
       State.recipeBooks += bookGain;
 
       const losingChefId = playerWon ? Battle.enemyChefId : Battle.playerChefId;
@@ -7082,9 +7082,115 @@ else{let r=5+u*12,g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,'
 
       populateStageDropdown();
       renderSquadBuilder();
-      updateTopBar();
+      updateTopBar(); try { telemetry.ready(); } catch {}
 
     }
+// Included only in the isolated test fixture. No network transport.
+const telemetry = (() => {
+  const key = 'foodfight.telemetry.consent.v1';
+  const allowed = location.protocol === 'https:' && location.host === 'gilbeazy.github.io'
+    && ['/FoodFight/', '/FoodFight/index.html'].includes(location.pathname)
+    && !navigator.webdriver && window.top === window && !navigator.globalPrivacyControl;
+  const queue = [];
+  let visit, timer, match, started, errors, sending = false;
+  const checkbox = document.querySelector('#mock-telemetry-consent');
+  function clear() {
+    clearTimeout(timer);
+    timer = visit = match = null;
+    started = false;
+    errors = 0;
+    queue.length = 0;
+  }
+  function consent() {
+    try { return allowed && !navigator.globalPrivacyControl && localStorage.getItem(key) === 'yes'; }
+    catch { return false; }
+  }
+  function active() {
+    if (!consent() || !navigator.onLine) { clear(); return false; }
+    return true;
+  }
+  function schedule() {
+    if (!timer && queue.length) timer = setTimeout(flush, 5000);
+  }
+  async function flush() {
+    clearTimeout(timer);
+    timer = null;
+    if (!active() || sending || !queue.length) return;
+    sending = true;
+    let deadline;
+    try {
+      const batch = queue.splice(0, 10);
+      await Promise.race([
+        Promise.resolve().then(() => fetch(document.getElementById('telemetry-relay').content, {method:'POST',body:JSON.stringify(batch),credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(1400)})),
+        new Promise(resolve => { deadline = setTimeout(resolve, 1500); }),
+      ]);
+    } catch { /* Best effort. Drop failed batches. */ }
+    finally { clearTimeout(deadline); sending = false; schedule(); }
+  }
+  function record(event, properties = {}) {
+    if (!active() || queue.length >= 30) return;
+    visit ??= crypto.randomUUID();
+    queue.push({event, properties: {...properties, distinct_id: visit,
+      game_version: APP_VERSION, schema_version: 1, $process_person_profile: false, $geoip_disable: true}});
+    schedule();
+  }
+  function ready() {
+    if (!active()) return;
+    const ua = navigator.userAgent;
+    const browser = /Firefox\//.test(ua) ? 'firefox' : /Chrom(e|ium)\//.test(ua) ? 'chromium'
+      : /Safari\//.test(ua) ? 'safari' : 'other';
+    record('game_loaded', {browser_family: browser, device_class: matchMedia('(pointer: coarse)').matches ? 'touch' : 'desktop'});
+    if (Math.random() < 0.1) {
+      const ms = performance.now();
+      record('game_load_performance', {load_bucket: ms < 1000 ? 'under_1s' : ms < 2000 ? '1_2s' : ms < 4000 ? '2_4s' : 'over_4s'});
+    }
+  }
+  if (allowed) {
+    checkbox.parentElement.hidden = false;
+    checkbox.checked = consent();
+    checkbox.onchange = () => {
+      clear();
+      try { localStorage.setItem(key, checkbox.checked ? 'yes' : 'no'); }
+      catch { checkbox.checked = false; }
+    };
+    addEventListener('storage', event => {
+      if (event.key === null || event.key === key) { clear(); checkbox.checked = consent(); }
+    });
+    addEventListener('offline', clear);
+    function interaction(e) {
+      if (e.isTrusted && active() && !started) { started = true; record('session_started'); }
+    }
+    addEventListener('pointerdown', interaction);
+    addEventListener('keydown', interaction);
+    addEventListener('error', () => {
+      if (active() && errors++ < 3) record('runtime_error', {code: 'uncaught_error'});
+    });
+  }
+  clear();
+  return {
+    ready, flush,
+    select(id, role) {
+      if ((role === 'chef' ? CHEFS : HEROES).some(c => c.id === id))
+        record('character_selected', {character_id: id, role});
+    },
+    start() {
+      if (!active() || !STAGES.some(s => s.id === Battle.stageId)) return;
+      const squad = State.squad.map(id => HEROES.some(h => h.id === id) ? id : null);
+      if (!CHEFS.some(c => c.id === State.selectedChefId)) return;
+      match = {time: performance.now(), props: {match_id: crypto.randomUUID(), stage_id: Battle.stageId,
+        chef_id: State.selectedChefId, squad}};
+      record('match_started', match.props);
+    },
+    finish(won) {
+      if (!active() || !match) return;
+      const seconds = (performance.now() - match.time) / 1000;
+      record('match_completed', {...match.props, outcome: won ? 'win' : 'loss',
+        duration_bucket: seconds < 30 ? 'under_30s' : seconds < 60 ? '30_60s' : 'over_60s'});
+      match = null;
+      void flush();
+    },
+  };
+})();
     startKitchen();
   </script>
 </body>
