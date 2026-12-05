@@ -2778,11 +2778,12 @@ video {
             </button>
           </div>
           <div class="mt-2 flex items-center justify-between gap-2">
-            <label hidden><input type="checkbox" id="mock-telemetry-consent"> Share optional gameplay statistics with PostHog. Sends squad choices, battle results, browser family, loading ranges and error codes through our relay. A random visit ID lasts for this page. Turn off anytime.</label><span id="settings-version-badge" class="inline-block bg-[#FFFDF9] border border-[#3D2314]/35 rounded-full px-2.5 py-0.5 text-[10px] font-mono font-extrabold text-[#6E4726]">v1.00.018</span>
+            <span id="settings-version-badge" class="inline-block bg-[#FFFDF9] border border-[#3D2314]/35 rounded-full px-2.5 py-0.5 text-[10px] font-mono font-extrabold text-[#6E4726]">v1.00.019</span>
             <button onclick="resetSaveData()" class="text-[10px] font-black text-[#DC2626] hover:underline">
               ⚠️ Hard Reset Game
             </button>
           </div>
+          <div hidden style="margin-top:12px"><label><input type="checkbox" id="mock-telemetry-consent"> Share gameplay statistics</label><p>Sharing gameplay statistics helps the developer improve game balance, fix bugs and deliver a better game experience. Thanks for playing Food Fight!</p><p>With your permission, our relay sends squad choices, battle results, browser family, loading-time ranges and error codes to PostHog US. A random visit ID lasts for this page.</p></div>
         </div>
 
         
@@ -2812,6 +2813,13 @@ video {
     </div>
   </div>
 
+  <dialog id="analytics-prompt" aria-labelledby="analytics-title" aria-describedby="analytics-purpose" style="position:fixed;inset:0;margin:auto;width:min(92vw,440px);max-height:85vh;overflow:auto;padding:22px;border:2px solid #3d2314;border-radius:16px;background:#fff9ee;color:#3d2314">
+      <h2 id="analytics-title" class="font-display font-bold">Share gameplay statistics?</h2>
+      <p id="analytics-purpose" style="margin:10px 0">Thanks for playing Food Fight! Sharing gameplay statistics helps the developer improve game balance, fix bugs and deliver a better game experience.</p><p>With your permission, our relay sends squad choices, battle results, browser family, loading-time ranges and error codes to PostHog US. A random visit ID lasts for this page. You can change your choice in Settings.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">
+        <button id="analytics-decline" class="btn-chunky" style="padding:10px 16px" autofocus>No thanks</button>
+        <button id="analytics-accept" class="btn-chunky" style="padding:10px 16px">Share statistics</button>
+      </div></dialog>
   <script>
     /* =========================================================================
        1. WEB AUDIO SYNTHESIZER, KITCHEN BGM & CHARACTER VOICELINES
@@ -4317,7 +4325,7 @@ else{let r=5+u*12,g=ctx.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,'
       document.addEventListener('visibilitychange', refresh);
       return id => { stage = venues[id - 1] || venues[0]; elapsed = 0; refresh(); };
     })();
-    const APP_VERSION = '1.00.018';
+    const APP_VERSION = '1.00.019';
     const SAVE_STORAGE_KEY = 'foodfight_save_v1';
 
     function getTodayKey() {
@@ -7094,6 +7102,7 @@ const telemetry = (() => {
   const queue = [];
   let visit, timer, match, started, errors, sending = false;
   const checkbox = document.querySelector('#mock-telemetry-consent');
+  const prompt = document.querySelector('#analytics-prompt');
   function clear() {
     clearTimeout(timer);
     timer = visit = match = null;
@@ -7135,6 +7144,9 @@ const telemetry = (() => {
     schedule();
   }
   function ready() {
+    try {
+      if (allowed && navigator.onLine && localStorage.getItem(key) === null) prompt.showModal();
+    } catch { /* Settings remains available if the prompt or storage is unavailable. */ }
     if (!active()) return;
     const ua = navigator.userAgent;
     const browser = /Firefox\//.test(ua) ? 'firefox' : /Chrom(e|ium)\//.test(ua) ? 'chromium'
@@ -7146,15 +7158,24 @@ const telemetry = (() => {
     }
   }
   if (allowed) {
-    checkbox.parentElement.hidden = false;
+    checkbox.closest('div').hidden = false;
     checkbox.checked = consent();
-    checkbox.onchange = () => {
+    function choose(enabled) {
       clear();
-      try { localStorage.setItem(key, checkbox.checked ? 'yes' : 'no'); }
-      catch { checkbox.checked = false; }
-    };
+      try { localStorage.setItem(key, enabled ? 'yes' : 'no'); } catch {}
+      checkbox.checked = consent();
+      if (prompt.open) prompt.close();
+    }
+    checkbox.onchange = () => choose(checkbox.checked);
+    document.querySelector('#analytics-accept').onclick = () => choose(true);
+    document.querySelector('#analytics-decline').onclick = () => choose(false);
+    prompt.oncancel = event => { event.preventDefault(); choose(false); };
     addEventListener('storage', event => {
-      if (event.key === null || event.key === key) { clear(); checkbox.checked = consent(); }
+      if (event.key === null || event.key === key) {
+        clear();
+        checkbox.checked = consent();
+        if (prompt.open && event.key === key && event.newValue !== null) prompt.close();
+      }
     });
     addEventListener('offline', clear);
     function interaction(e) {
